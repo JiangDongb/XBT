@@ -23,3 +23,22 @@ func (h *AutoSignHandler) Status(c *gin.Context) {
 func (h *AutoSignHandler) Run(c *gin.Context) {
 	common.Success(c, h.svc.RunNow())
 }
+
+type setDaysRequest struct {
+	Days []int `json:"days" binding:"required"`
+}
+
+// SetDays 运行时调整自动签到的星期(1=周一 ... 7=周日), 落库后重启仍生效
+func (h *AutoSignHandler) SetDays(c *gin.Context) {
+	var req setDaysRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		common.Fail(c, 400, "invalid request")
+		return
+	}
+	days, err := h.svc.SetDays(req.Days)
+	if err != nil {
+		common.Fail(c, 400, err.Error())
+		return
+	}
+	common.Success(c, gin.H{"days": days})
+}

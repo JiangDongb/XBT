@@ -88,6 +88,39 @@ const Whitelist = () => {
     }
   };
 
+  // ---- 自动签到星期设置(管理员) ----
+  const WEEK_LABELS = ['一', '二', '三', '四', '五', '六', '日'];
+  const [autoDays, setAutoDays] = useState<number[]>([]);
+  const [autoStatus, setAutoStatus] = useState<any>(null);
+  const [savingDays, setSavingDays] = useState(false);
+
+  const loadAutoStatus = async () => {
+    try {
+      const res = await client.get<ApiResponse<any>>('/auto/status');
+      setAutoStatus(res.data.data);
+      setAutoDays(res.data.data?.days || []);
+    } catch { /* 非关键路径, 忽略 */ }
+  };
+
+  useEffect(() => { loadAutoStatus(); }, []);
+
+  const toggleDay = async (day: number) => {
+    const next = autoDays.includes(day)
+      ? autoDays.filter(d => d !== day)
+      : [...autoDays, day].sort((a, b) => a - b);
+    if (next.length === 0) { toast.error('至少要留一天'); return; }
+    setSavingDays(true);
+    try {
+      await client.put('/admin/auto/days', { days: next });
+      setAutoDays(next);
+      await loadAutoStatus();
+      toast.success('已保存');
+    } catch (error: any) {
+      toast.error(error.message || '保存失败');
+    } finally {
+      setSavingDays(false);
+    }
+  };
   const filteredList = list.filter(item => 
     item.mobile_masked.includes(search)
   );
@@ -122,7 +155,34 @@ const Whitelist = () => {
       </div>
 
       <div className="flex-1 overflow-y-auto p-4 pb-[calc(40px+var(--sab))] custom-scrollbar">
-        <div className="relative mb-6">
+                  <div className="mb-5 rounded-2xl bg-white border border-slate-100 shadow-sm p-4">
+            <div className="flex items-center justify-between mb-2">
+              <p className="text-sm font-bold text-slate-800">自动签到星期</p>
+              <span className="text-[11px] text-slate-400">
+                {autoStatus?.enabled ? (autoStatus.window ? `${autoStatus.window} ${autoStatus.phase === 'end' ? '签退' : '签到'}扫描中` : '等待上课时间窗') : '未启用'}
+              </span>
+            </div>
+            <div className="flex gap-1.5">
+              {WEEK_LABELS.map((label, idx) => {
+                const day = idx + 1;
+                const active = autoDays.includes(day);
+                return (
+                  <button
+                    key={day}
+                    disabled={savingDays}
+                    onClick={() => toggleDay(day)}
+                    className={`flex-1 h-9 rounded-xl text-xs font-bold transition-colors ${active ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-500 hover:bg-slate-200'} disabled:opacity-60`}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+            <p className="mt-2 text-[11px] text-slate-400 leading-relaxed">
+              默认周一~周五；调休周末上课时把周六/周日点亮即可，改完立即生效并写入数据库。
+              {autoStatus?.next_window ? ` 下次扫描：${autoStatus.next_window}` : ''}
+            </p>
+          </div><div className="relative mb-6">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
           <input
             type="text"

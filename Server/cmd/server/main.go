@@ -64,6 +64,7 @@ func main() {
 			admin.Use(middleware.AdminOnly())
 			{
 				admin.POST("/auto/run", autoSignHandler.Run)
+				admin.PUT("/auto/days", autoSignHandler.SetDays)
 				admin.GET("/whitelist/users", whitelistHandler.ListUsers)
 				admin.POST("/whitelist/users", whitelistHandler.CreateUser)
 				admin.POST("/whitelist/users/import", whitelistHandler.BatchImportUsers)

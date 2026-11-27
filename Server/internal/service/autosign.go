@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 	"xbt2/server/internal/config"
 	"xbt2/server/internal/model"
 	"xbt2/server/internal/xxt"
@@ -222,6 +223,69 @@ func pickSignTarget(act discoveredActivity, phase string, nowMS int64) (int64, b
 	}
 }
 
+const settingKeyDays = "auto_sign.days"
+
+// Days 当前生效的星期(1=周一 ... 7=周日): 数据库里有就用数据库, 否则用 config
+func (a *AutoSigner) Days() []int {
+	if a.db == nil {
+		return a.cfg.Days
+	}
+	var row model.AppSetting
+	if err := a.db.Where("key = ?", settingKeyDays).Take(&row).Error; err == nil && strings.TrimSpace(row.Value) != "" {
+		if days, ok := parseDays(row.Value); ok {
+			return days
+		}
+	}
+	return a.cfg.Days
+}
+
+// SetDays 运行时修改星期并落库(重启后仍生效)
+func (a *AutoSigner) SetDays(days []int) ([]int, error) {
+	clean := make([]int, 0, len(days))
+	seen := map[int]bool{}
+	for _, d := range days {
+		if d < 1 || d > 7 || seen[d] {
+			continue
+		}
+		seen[d] = true
+		clean = append(clean, d)
+	}
+	if len(clean) == 0 {
+		return nil, fmt.Errorf("至少要选一天(1=周一 ... 7=周日)")
+	}
+	sort.Ints(clean)
+	parts := make([]string, 0, len(clean))
+	for _, d := range clean {
+		parts = append(parts, strconv.Itoa(d))
+	}
+	value := strings.Join(parts, ",")
+	row := model.AppSetting{Key: settingKeyDays, Value: value}
+	if err := a.db.Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "key"}},
+		DoUpdates: clause.AssignmentColumns([]string{"value", "updated_at"}),
+	}).Create(&row).Error; err != nil {
+		return nil, err
+	}
+	a.cfg.Days = clean
+	return clean, nil
+}
+
+func parseDays(text string) ([]int, bool) {
+	fields := strings.FieldsFunc(text, func(r rune) bool { return r == ',' || r == ' ' || r == ';' })
+	out := make([]int, 0, len(fields))
+	for _, f := range fields {
+		v, err := strconv.Atoi(strings.TrimSpace(f))
+		if err != nil || v < 1 || v > 7 {
+			return nil, false
+		}
+		out = append(out, v)
+	}
+	if len(out) == 0 {
+		return nil, false
+	}
+	return out, true
+}
+
 func (a *AutoSigner) Status() AutoSignStatus {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -233,7 +297,7 @@ func (a *AutoSigner) Status() AutoSignStatus {
 	st := AutoSignStatus{
 		Enabled:     a.cfg.Enabled,
 		IntervalSec: a.cfg.IntervalSeconds,
-		Days:        a.cfg.Days,
+		Days:        a.Days(),
 		Periods:     periods,
 		Targets:     len(a.targets()),
 		Courses:     len(a.selectedCourses()),
@@ -400,14 +464,7 @@ func (a *AutoSigner) windowAt(now time.Time) *windowInfo {
 	if weekday == 0 {
 		weekday = 7
 	}
-	allowed := false
-	for _, d := range a.cfg.Days {
-		if d == weekday {
-			allowed = true
-			break
-		}
-	}
-	if !allowed {
+	if !containsDay(a.Days(), weekday) {
 		return nil
 	}
 	for _, p := range a.cfg.Periods {
@@ -435,14 +492,7 @@ func (a *AutoSigner) nextWindow(now time.Time) (string, bool) {
 		if weekday == 0 {
 			weekday = 7
 		}
-		allowed := false
-		for _, d := range a.cfg.Days {
-			if d == weekday {
-				allowed = true
-				break
-			}
-		}
-		if !allowed {
+		if !containsDay(a.Days(), weekday) {
 			continue
 		}
 		for _, p := range a.cfg.Periods {
@@ -475,6 +525,15 @@ func parseClock(text string) (clock, bool) {
 		return clock{}, false
 	}
 	return clock{hour: h, minute: m}, true
+}
+
+func containsDay(days []int, weekday int) bool {
+	for _, d := range days {
+		if d == weekday {
+			return true
+		}
+	}
+	return false
 }
 
 func within(now, from, to time.Time) bool {

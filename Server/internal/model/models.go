@@ -65,3 +65,10 @@ type SignRecord struct {
 	CreatedAt  time.Time `json:"-"`
 	UpdatedAt  time.Time `json:"-"`
 }
+
+// AppSetting 运行时可变配置(如自动签到的星期), 存在数据库里以便重启后仍然生效
+type AppSetting struct {
+	Key       string    `gorm:"primaryKey;size:64" json:"key"`
+	Value     string    `gorm:"not null" json:"value"`
+	UpdatedAt time.Time `json:"-"`
+}
