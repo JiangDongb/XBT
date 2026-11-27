@@ -32,6 +32,10 @@ func main() {
 	signHandler := handler.NewSignHandler(database, xxtClient, credentialCrypto, signSvc, cfg.ActivityListLimit)
 	whitelistHandler := handler.NewWhitelistHandler(database)
 
+	autoSigner := service.NewAutoSigner(database, xxtClient, credentialCrypto, signSvc, cfg.AutoSign)
+	autoSigner.Start()
+	autoSignHandler := handler.NewAutoSignHandler(autoSigner)
+
 	r := gin.Default()
 
 	api := r.Group("/api")
@@ -54,9 +58,12 @@ func main() {
 			authed.POST("/sign/execute", signHandler.Execute)
 			authed.POST("/sign/photo", signHandler.Photo)
 
+			authed.GET("/auto/status", autoSignHandler.Status)
+
 			admin := authed.Group("/admin")
 			admin.Use(middleware.AdminOnly())
 			{
+				admin.POST("/auto/run", autoSignHandler.Run)
 				admin.GET("/whitelist/users", whitelistHandler.ListUsers)
 				admin.POST("/whitelist/users", whitelistHandler.CreateUser)
 				admin.POST("/whitelist/users/import", whitelistHandler.BatchImportUsers)

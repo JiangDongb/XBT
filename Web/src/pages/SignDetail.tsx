@@ -185,7 +185,9 @@ const SignDetail = () => {
         });
         const data = response.data.data || [];
         setClassmates(data);
-        setSelectedUids(data.map(c => c.uid));
+        // 白名单内的同学默认勾选; 若一个都没有(未用白名单), 退回全选
+        const whitelisted = data.filter(c => c.whitelisted);
+        setSelectedUids(whitelisted.length > 0 ? whitelisted.map(c => c.uid) : data.map(c => c.uid));
         await loadClassmateSignStates(data);
       } catch (error: any) {
         toast.error(error.message || '获取同学列表失败');
@@ -572,6 +574,9 @@ const SignDetail = () => {
                     <div>
                       <div className="flex items-center gap-2 mb-0.5 min-w-0">
                         <p className="font-bold text-base text-slate-800 leading-tight truncate">{student.name}</p>
+                        {student.whitelisted && (
+                          <span className="text-[10px] px-1.5 py-0.5 rounded-md font-medium shrink-0 bg-blue-100 text-blue-700" title="在白名单中, 默认勾选">白名单</span>
+                        )}
                         {classmateSignStates[student.uid]?.signed && (
                           <span className="max-w-[140px] truncate text-[10px] px-1.5 py-0.5 rounded-md font-medium shrink-0 bg-green-100 text-green-700" title={getSignStateLabel(student.uid, classmateSignStates[student.uid].record_source, classmateSignStates[student.uid].record_source_name)}>
                             {getSignStateLabel(student.uid, classmateSignStates[student.uid].record_source, classmateSignStates[student.uid].record_source_name)}

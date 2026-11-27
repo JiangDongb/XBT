@@ -252,6 +252,11 @@ func (s *SignService) resolveSignState(activityID, uid int64) SignCheckItem {
 
 	state.Signed = true
 	state.RecordSource = rec.SourceUID
+	if rec.SourceUID == SourceAuto {
+		state.RecordSourceName = "自动任务"
+		state.Message = "已由自动任务签到"
+		return state
+	}
 	if rec.SourceUID == -1 {
 		state.RecordSourceName = "学习通"
 		state.Message = "该同学已在学习通签到"

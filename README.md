@@ -1,11 +1,8 @@
 # 学不通 2.0 (XBT2.0)
 
-> 一套面向学习通签到场景的三端协同系统：`Web 管理端` + `Go 后端` + `Android 原生壳`
-
 [![Web](https://img.shields.io/badge/Web-React%2019%20%2B%20Vite-61dafb)](#)
 [![Server](https://img.shields.io/badge/Server-Go%201.25%20%2B%20Gin-00add8)](#)
 [![Database](https://img.shields.io/badge/DB-PostgreSQL-336791)](#)
-[![Android](https://img.shields.io/badge/Android-Compose%20%2B%20CameraX-3ddc84)](#)
 [![License](https://img.shields.io/badge/License-Private-lightgrey)](#)
 
 ---
@@ -26,11 +23,10 @@
 
 ## 核心特性
 
-### 1) 三端协同架构
+### 1) 一体架构
 
 - `Web`：主业务 UI，负责课程配置、活动查看、签到执行、白名单管理
 - `Server`：鉴权、课程与活动数据聚合、签到执行、权限控制
-- `Android`：WebView 容器 + 原生相机桥接，提升扫码体验与机型兼容性
 
 ### 2) 多类型签到统一流程
 
@@ -39,7 +35,14 @@
 - 位置签到：选择预设地点后提交经纬度与地点描述
 - 二维码签到：扫码后自动解析 `enc/c` 并并发执行
 
-### 3) 并发执行 + 重试机制
+### 3) 白名单自动签到
+
+- 课表时间窗（周一~周五 5 节，可配置）内每 30 秒扫描已选课程
+- 上课阶段处理"签到"、下课阶段处理"签退"（无签退则不动）
+- 白名单账号自动勾选并自动执行，签到记录来源记为"自动任务"
+- 二维码 / 手势 / 签到码 / 拍照签到自动跳过，留待人工
+
+### 4) 并发执行 + 重试机制
 
 - 执行前先调用 `/api/sign/check` 过滤已签用户
 - 对待签用户并发调用 `/api/sign/execute`
@@ -74,21 +77,11 @@
 - JWT 鉴权
 - YAML 配置加载
 
-### Android (`/Android`)
-
-- Kotlin + Jetpack Compose
-- WebView 容器化
-- CameraX + ML Kit（原生扫码）
-- JavaScript Bridge（原生相机与 Web 页面通信）
-
----
-
 ## 系统架构
 
 ```mermaid
 flowchart LR
   U["用户"] --> W["Web 前端 (React)"]
-  U --> A["Android App (WebView + CameraX)"]
   W --> S["Go Server (Gin)"]
   A --> S
   S --> D["PostgreSQL"]
@@ -112,7 +105,6 @@ XBT2.0
 │   ├── config.yaml       # 后端配置
 │   ├── init.sql          # PostgreSQL 初始化脚本
 │   └── API.md            # 接口文档
-├── Android/              # Android 原生壳
 └── README.md
 ```
 
@@ -125,7 +117,6 @@ XBT2.0
 - Node.js 20+
 - Go 1.25+
 - PostgreSQL 14+（项目脚本按 PostgreSQL 18+ 编写，低版本一般也可用）
-- Android Studio（如需构建移动端）
 
 ### 1) 初始化数据库
 
@@ -161,17 +152,6 @@ npm run dev
 默认地址：`http://localhost:5173`
 
 开发模式下，Vite 已将 `/api` 代理到 `http://localhost:3030`。
-
-### 4) 启动 Android（可选）
-
-```bash
-cd Android
-./gradlew assembleDebug
-```
-
-Android 壳默认目标地址来自 `Android/app/src/main/res/values/strings.xml` 中的 `target_url`。
-
----
 
 ## 配置说明
 
@@ -265,7 +245,6 @@ Android 壳默认目标地址来自 `Android/app/src/main/res/values/strings.xml
 ### 3) 二维码签到在部分设备不稳定？
 
 - Web 端会走 `html5-qrcode`
-- Android 壳可借助 CameraX + ML Kit + 原生桥接增强稳定性
 
 ---
 

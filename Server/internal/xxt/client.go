@@ -29,6 +29,9 @@ const (
 	SignCode     = 5
 	captchaID    = "42sxgHoTPTKbt0uZxPJ7ssOvtXr3ZgZ1"
 	captchaType  = "slide"
+
+	// NoSignOffEvent 学习通约定: signOutId 等于该值表示本次活动没有签退
+	NoSignOffEvent int64 = 4999
 )
 
 type Client struct {
@@ -75,6 +78,31 @@ type SignDetail struct {
 	SignType     int
 	IfRefreshEWM bool
 	IfPhoto      bool
+}
+
+// SignInfo 来自 getPPTActiveInfo: 一次签到活动可能附带一个独立的签退活动(signOutId)
+type SignInfo struct {
+	SignInID                int64
+	SignOutID               int64
+	SignOutPublishTimeStamp int64 // 毫秒; 0 表示未知
+	NumberCount             int
+	SignCode                string
+}
+
+// HasSignOff 是否存在可用的签退活动
+func (s SignInfo) HasSignOff() bool {
+	return s.SignOutID > 0 && s.SignOutID != NoSignOffEvent
+}
+
+// SignOffPublished 签退是否已经发布(未配置发布时间视为已发布)
+func (s SignInfo) SignOffPublished(nowMS int64) bool {
+	if !s.HasSignOff() {
+		return false
+	}
+	if s.SignOutPublishTimeStamp <= 0 {
+		return true
+	}
+	return nowMS >= s.SignOutPublishTimeStamp
 }
 
 type FixedParams struct {
@@ -378,6 +406,48 @@ func (c *Client) GetSignDetail(mobile, password string, activityID int64) (SignD
 		IfRefreshEWM: boolFromAny(payload["ifRefreshEwm"]),
 		IfPhoto:      boolFromAny(deepFindFirst(payload, "ifphoto", "ifPhoto")),
 	}, nil
+}
+
+// GetSignInfo 读取 getPPTActiveInfo: 拿到签退活动 id 与发布时间
+func (c *Client) GetSignInfo(mobile, password string, activityID int64) (SignInfo, error) {
+	s, err := c.ensureSession(mobile, password)
+	if err != nil {
+		return SignInfo{}, err
+	}
+	cli := *c.http
+	cli.Jar = s.Jar
+	u := fmt.Sprintf("https://mobilelearn.chaoxing.com/v2/apis/active/getPPTActiveInfo?activeId=%d", activityID)
+	req, _ := http.NewRequest(http.MethodGet, u, nil)
+	req.Header.Set("User-Agent", c.mobileUA)
+	resp, err := cli.Do(req)
+	if err != nil {
+		return SignInfo{}, err
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return SignInfo{}, err
+	}
+	var payload map[string]interface{}
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		return SignInfo{}, err
+	}
+	data := payload
+	if nested, ok := payload["data"].(map[string]interface{}); ok {
+		data = nested
+	}
+
+	info := SignInfo{
+		SignInID:                int64FromAny(firstNonNil(data["signInId"], data["signinId"])),
+		SignOutID:               int64FromAny(firstNonNil(data["signOutId"], data["signoutId"])),
+		SignOutPublishTimeStamp: normalizeMillis(int64FromAny(firstNonNil(data["signOutPublishTimeStamp"], data["signOutPublishTime"]))),
+		NumberCount:             int(int64FromAny(data["numberCount"])),
+		SignCode:                strVal(firstNonNil(data["signCode"], data["signcode"])),
+	}
+	if info.SignInID == 0 {
+		info.SignInID = activityID
+	}
+	return info, nil
 }
 
 func (c *Client) PreSign(mobile, password string, fixed FixedParams, code, enc string) error {

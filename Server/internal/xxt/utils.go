@@ -203,3 +203,11 @@ func boolFromAny(v interface{}) bool {
 		return false
 	}
 }
+
+// normalizeMillis 把秒级时间戳统一成毫秒
+func normalizeMillis(v int64) int64 {
+	if v > 0 && v < 1_000_000_000_000 {
+		return v * 1000
+	}
+	return v
+}

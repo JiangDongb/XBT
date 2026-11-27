@@ -24,3 +24,20 @@ activity_list_limit: 5
 
 # postgres 数据库连接字符串
 postgres_dsn: "host=example.com port=5432 user=admin password=114514 dbname=xbt sslmode=disable TimeZone=Asia/Shanghai"
+
+# 自动签到: 在课表时间窗内每 interval_seconds 秒扫描一次已选课程
+# 白名单内的账号会被自动勾选/自动签到; 二维码/手势/签到码/拍照仍需人工
+auto_sign:
+  enabled: true
+  interval_seconds: 30
+  days: [1, 2, 3, 4, 5]        # 1=周一 ... 7=周日
+  start_lead_minutes: 5        # 上课前 5 分钟开始扫"签到"
+  start_lag_minutes: 10        # 上课后 10 分钟内继续扫
+  end_lead_minutes: 5          # 下课前 5 分钟开始扫"签退"
+  end_lag_minutes: 10
+  periods:
+    - { name: "第1节", start: "08:30", end: "10:00" }
+    - { name: "第2节", start: "10:15", end: "11:45" }
+    - { name: "第3节", start: "13:30", end: "15:00" }
+    - { name: "第4节", start: "15:15", end: "16:45" }
+    - { name: "第5节", start: "18:30", end: "20:00" }

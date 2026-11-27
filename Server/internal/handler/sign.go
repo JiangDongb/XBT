@@ -271,14 +271,16 @@ func (h *SignHandler) Classmates(c *gin.Context) {
 	}
 
 	var mates []struct {
-		UID    int64
-		Name   string
-		Mobile string
-		Avatar string
+		UID         int64
+		Name        string
+		Mobile      string
+		Avatar      string
+		Whitelisted bool
 	}
 	err := h.db.Table("users u").
-		Select("u.uid, u.name, u.mobile, u.avatar").
+		Select("u.uid, u.name, u.mobile, u.avatar, (w.mobile is not null) as whitelisted").
 		Joins("join user_courses uc on u.uid = uc.user_uid").
+		Joins("left join whitelists w on w.mobile = u.mobile and w.permission >= 1").
 		Where("uc.course_id = ? and uc.class_id = ? and uc.is_selected = true and u.uid <> ?", courseID, classID, uid).
 		Order("u.name asc").
 		Scan(&mates).Error
@@ -293,6 +295,7 @@ func (h *SignHandler) Classmates(c *gin.Context) {
 			"name":          m.Name,
 			"mobile_masked": common.MaskMobile(m.Mobile),
 			"avatar":        m.Avatar,
+			"whitelisted":   m.Whitelisted,
 		})
 	}
 	common.Success(c, resp)

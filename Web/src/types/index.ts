@@ -65,6 +65,7 @@ export interface Classmate {
   name: string;
   mobile_masked: string;
   avatar: string;
+  whitelisted?: boolean;
 }
 
 export interface SignParams {
