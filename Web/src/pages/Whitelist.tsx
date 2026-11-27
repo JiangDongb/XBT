@@ -121,6 +121,43 @@ const Whitelist = () => {
       setSavingDays(false);
     }
   };
+  // ---- 待人工签到(手势码/签到码) ----
+  const [pendingList, setPendingList] = useState<any[]>([]);
+  const [codeInputs, setCodeInputs] = useState<Record<number, string>>({});
+  const [submittingId, setSubmittingId] = useState<number | null>(null);
+
+  const loadPending = async () => {
+    try {
+      const res = await client.get<ApiResponse<any[]>>('/admin/auto/pending');
+      setPendingList(res.data.data || []);
+    } catch { /* 忽略 */ }
+  };
+
+  useEffect(() => {
+    loadPending();
+    const timer = setInterval(loadPending, 30000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const submitManual = async (item: any) => {
+    const code = (codeInputs[item.activity_id] || '').trim();
+    setSubmittingId(item.activity_id);
+    try {
+      const res = await client.post<ApiResponse<any>>('/admin/auto/manual', {
+        activity_id: item.activity_id,
+        sign_code: code,
+      });
+      const sum = res.data.data;
+      toast.success(`已执行：成功 ${sum?.executed ?? 0} / 已签 ${sum?.already_signed ?? 0} / 失败 ${sum?.failed ?? 0}`);
+      setCodeInputs(prev => ({ ...prev, [item.activity_id]: '' }));
+      await loadPending();
+      await loadAutoStatus();
+    } catch (error: any) {
+      toast.error(error.message || '执行失败');
+    } finally {
+      setSubmittingId(null);
+    }
+  };
   const filteredList = list.filter(item => 
     item.mobile_masked.includes(search)
   );
@@ -182,7 +219,44 @@ const Whitelist = () => {
               默认周一~周五；调休周末上课时把周六/周日点亮即可，改完立即生效并写入数据库。
               {autoStatus?.next_window ? ` 下次扫描：${autoStatus.next_window}` : ''}
             </p>
-          </div><div className="relative mb-6">
+          </div>          {pendingList.length > 0 && (
+            <div className="mb-5 rounded-2xl bg-amber-50 border border-amber-200 p-4">
+              <p className="text-sm font-bold text-amber-900 mb-2">待人工签到（{pendingList.length}）</p>
+              <div className="space-y-3">
+                {pendingList.map(item => {
+                  const typeLabel = item.sign_type === 3 ? '手势' : item.sign_type === 5 ? '签到码' : item.sign_type === 2 ? '二维码' : '其他';
+                  const needCode = item.sign_type === 3 || item.sign_type === 5;
+                  return (
+                    <div key={item.activity_id} className="rounded-xl bg-white border border-amber-100 p-3">
+                      <div className="flex items-center justify-between mb-1.5">
+                        <p className="text-sm font-semibold text-slate-800 truncate max-w-[60%]">{item.name}</p>
+                        <span className="text-[11px] px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-700">{typeLabel}</span>
+                      </div>
+                      {needCode ? (
+                        <div className="flex gap-2">
+                          <input
+                            value={codeInputs[item.activity_id] || ''}
+                            onChange={e => setCodeInputs(prev => ({ ...prev, [item.activity_id]: e.target.value }))}
+                            placeholder={item.sign_type === 3 ? '手势码, 如 14789' : '签到码, 如 1234'}
+                            className="flex-1 h-9 px-3 rounded-xl bg-slate-50 border border-slate-200 text-sm outline-none focus:border-blue-400"
+                          />
+                          <button
+                            disabled={submittingId === item.activity_id}
+                            onClick={() => submitManual(item)}
+                            className="h-9 px-3 rounded-xl bg-blue-600 text-white text-xs font-bold disabled:opacity-60"
+                          >
+                            {submittingId === item.activity_id ? '执行中' : '执行'}
+                          </button>
+                        </div>
+                      ) : (
+                        <p className="text-[11px] text-slate-500">二维码签到现在页处理：去扫码页扫老师投屏的码</p>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}<div className="relative mb-6">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
           <input
             type="text"

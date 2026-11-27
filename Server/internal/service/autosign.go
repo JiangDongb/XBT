@@ -61,19 +61,33 @@ type ScanSummary struct {
 }
 
 // AutoSigner 在课表时间窗内定时扫描已选课程并自动签到
+// PendingActivity 需要人工提供签到码/手势码的活动
+type PendingActivity struct {
+	ActivityID int64  `json:"activity_id"`
+	Name       string `json:"name"`
+	SignType   int    `json:"sign_type"`
+	CourseID   int64  `json:"course_id"`
+	ClassID    int64  `json:"class_id"`
+	Window     string `json:"window"`
+	Phase      string `json:"phase"`
+	FirstSeen  string `json:"first_seen"`
+	expireAt   time.Time
+}
+
 type AutoSigner struct {
-	db    *gorm.DB
-	xxt   *xxt.Client
-	cc    *CredentialCrypto
-	sign  *SignService
-	cfg   config.AutoSignConfig
-	mu    sync.Mutex
-	last  *ScanSummary
-	start time.Time
+	db      *gorm.DB
+	xxt     *xxt.Client
+	cc      *CredentialCrypto
+	sign    *SignService
+	cfg     config.AutoSignConfig
+	mu      sync.Mutex
+	last    *ScanSummary
+	pending map[int64]*PendingActivity
+	start   time.Time
 }
 
 func NewAutoSigner(db *gorm.DB, xxtClient *xxt.Client, cc *CredentialCrypto, signSvc *SignService, cfg config.AutoSignConfig) *AutoSigner {
-	return &AutoSigner{db: db, xxt: xxtClient, cc: cc, sign: signSvc, cfg: cfg, start: time.Now()}
+	return &AutoSigner{db: db, xxt: xxtClient, cc: cc, sign: signSvc, cfg: cfg, start: time.Now(), pending: map[int64]*PendingActivity{}}
 }
 
 // Start 启动后台循环(未启用时只记录日志)
@@ -156,10 +170,17 @@ func (a *AutoSigner) Scan(now time.Time, win *windowInfo) ScanSummary {
 			item.Name = act.name + "(签退)"
 		}
 
-		// 需要人工输入的类型(二维码/手势/签到码)与拍照签到, 自动跳过
+		// 需要人工输入的类型: 挂到待处理队列, 由管理员填码后统一执行
 		switch act.signType {
-		case xxt.SignQRCode, xxt.SignGesture, xxt.SignCode:
-			item.Message = "需人工处理(二维码/手势/签到码)"
+		case xxt.SignGesture, xxt.SignCode:
+			a.pushPending(act, win)
+			item.Message = "已加入待人工(需手势码/签到码)"
+			sum.Skipped++
+			sum.Items = append(sum.Items, item)
+			continue
+		case xxt.SignQRCode:
+			a.pushPending(act, win)
+			item.Message = "已加入待人工(需扫码)"
 			sum.Skipped++
 			sum.Items = append(sum.Items, item)
 			continue
@@ -221,6 +242,111 @@ func pickSignTarget(act discoveredActivity, phase string, nowMS int64) (int64, b
 	default:
 		return act.id, true
 	}
+}
+
+const pendingTTL = 40 * time.Minute
+
+// pushPending 记录需要人工码的活动(调用方需持有 a.mu)
+func (a *AutoSigner) pushPending(act discoveredActivity, win *windowInfo) {
+	now := time.Now()
+	for id, p := range a.pending {
+		if now.After(p.expireAt) {
+			delete(a.pending, id)
+		}
+	}
+	if _, ok := a.pending[act.id]; ok {
+		return
+	}
+	a.pending[act.id] = &PendingActivity{
+		ActivityID: act.id,
+		Name:       act.name,
+		SignType:   act.signType,
+		CourseID:   act.courseID,
+		ClassID:    act.classID,
+		Window:     win.Name,
+		Phase:      win.Phase,
+		FirstSeen:  now.Format("15:04:05"),
+		expireAt:   now.Add(pendingTTL),
+	}
+}
+
+// Pending 返回当前待人工处理的活动
+func (a *AutoSigner) Pending() []PendingActivity {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	now := time.Now()
+	out := make([]PendingActivity, 0, len(a.pending))
+	for id, p := range a.pending {
+		if now.After(p.expireAt) {
+			delete(a.pending, id)
+			continue
+		}
+		out = append(out, *p)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ActivityID > out[j].ActivityID })
+	return out
+}
+
+// ManualSubmit 人工补充签到码后, 对白名单账号批量执行
+func (a *AutoSigner) ManualSubmit(activityID int64, signCode string) (ScanSummary, error) {
+	a.mu.Lock()
+	p, ok := a.pending[activityID]
+	if ok {
+		delete(a.pending, activityID)
+	}
+	a.mu.Unlock()
+	if !ok {
+		return ScanSummary{}, fmt.Errorf("该活动不在待处理队列(可能已过期或已完成)")
+	}
+	if p.SignType == xxt.SignQRCode {
+		return ScanSummary{}, fmt.Errorf("二维码签到请用扫码页面执行(需要 enc/c)")
+	}
+	signCode = strings.TrimSpace(signCode)
+	needCode := p.SignType == xxt.SignGesture || p.SignType == xxt.SignCode
+	if needCode && signCode == "" {
+		return ScanSummary{}, fmt.Errorf("该活动需要签到码/手势码")
+	}
+
+	targets := a.targets()
+	sum := ScanSummary{
+		At:      time.Now().Format("2006-01-02 15:04:05"),
+		Window:  p.Window,
+		Phase:   p.Phase,
+		Targets: len(targets),
+		Items:   make([]ScanResultItem, 0, 1),
+	}
+	item := ScanResultItem{ActivityID: p.ActivityID, Name: p.Name, SignType: p.SignType}
+	special := map[string]interface{}{}
+	if signCode != "" {
+		special["sign_code"] = signCode
+	}
+	for _, t := range targets {
+		res := a.sign.ExecuteOne(SourceAuto, ExecuteSignRequest{
+			ActivityID: p.ActivityID,
+			TargetUID:  t,
+			SignType:   p.SignType,
+			CourseID:   p.CourseID,
+			ClassID:    p.ClassID,
+			Special:    special,
+		})
+		switch {
+		case res.Success && res.AlreadySigned:
+			sum.Already++
+		case res.Success:
+			sum.Executed++
+		default:
+			sum.Failed++
+			item.Message = res.Message
+		}
+	}
+	if item.Message == "" {
+		item.Message = "已处理"
+	}
+	sum.Items = append(sum.Items, item)
+	a.last = &sum
+	log.Printf("[autosign] 人工提交 active=%d 类型=%d 目标=%d 成功=%d 失败=%d",
+		p.ActivityID, p.SignType, sum.Targets, sum.Executed, sum.Failed)
+	return sum, nil
 }
 
 const settingKeyDays = "auto_sign.days"

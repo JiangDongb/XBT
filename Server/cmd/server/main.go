@@ -65,6 +65,8 @@ func main() {
 			{
 				admin.POST("/auto/run", autoSignHandler.Run)
 				admin.PUT("/auto/days", autoSignHandler.SetDays)
+				admin.GET("/auto/pending", autoSignHandler.Pending)
+				admin.POST("/auto/manual", autoSignHandler.Manual)
 				admin.GET("/whitelist/users", whitelistHandler.ListUsers)
 				admin.POST("/whitelist/users", whitelistHandler.CreateUser)
 				admin.POST("/whitelist/users/import", whitelistHandler.BatchImportUsers)
