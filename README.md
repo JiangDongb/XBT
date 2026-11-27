@@ -83,7 +83,7 @@
 flowchart LR
   U["用户"] --> W["Web 前端 (React)"]
   W --> S["Go Server (Gin)"]
-  A --> S
+  API --> S
   S --> D["PostgreSQL"]
   S --> X["学习通相关接口"]
 ```
